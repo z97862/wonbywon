@@ -238,6 +238,20 @@ function migrate(){
     state.settings.budgets['여행']=400000;
     state.patches.p20261202d=true; patched=true;
   }
+  if(!state.patches.p20261202e && state.accounts){
+    // 연금저축·마이홈 적금 계좌 숨김 (기록 없고 잔액 0일 때만 삭제), 연금저축 계획액은 파킹으로
+    const bal=balances();
+    const used=id=>(state.entries||[]).some(e=>e.from===id||e.to===id);
+    const pk=(state.accounts.find(a=>a.name==='생활파킹통장')||{}).id;
+    ['연금저축','마이홈 적금'].forEach(n=>{
+      const a=state.accounts.find(x=>x.name===n); if(!a) return;
+      if(bal[a.id]||used(a.id)) return;
+      (state.plan||[]).filter(p=>p.to===a.id).forEach(p=>{ const pp=state.plan.find(q=>q.to===pk); if(pp) pp.amount=(pp.amount||0)+(p.amount||0); });
+      state.plan=(state.plan||[]).filter(p=>p.to!==a.id);
+      state.accounts=state.accounts.filter(x=>x.id!==a.id);
+    });
+    state.patches.p20261202e=true; patched=true;
+  }
   if(!state.patches.p20261202c && state.accounts){
     // 신한 처음(ANNIVERSE) 신용카드 추가
     if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
