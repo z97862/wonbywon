@@ -257,6 +257,13 @@ function migrate(){
     if(!state.accounts.some(a=>a.name==='토스뱅크 월세')){ const i=state.accounts.findIndex(a=>a.name==='월세·여행 통장'); const acc={id:uid(),name:'토스뱅크 월세',purpose:'live',start:0}; if(i>=0) state.accounts.splice(i+1,0,acc); else state.accounts.push(acc); }
     state.patches.p20261202f=true; patched=true;
   }
+  if(!state.patches.p20261202g && state.settings && state.plan){
+    // 이번 주기 예산은 지금 설정으로 확정
+    state.months=state.months||{}; const k=fmt(periodOf(new Date()).start);
+    if(!state.months[k]) state.months[k]={budgets:{...state.settings.budgets}, regular:[...(state.settings.regular||[])], dueDays:{...(state.settings.dueDays||{})}, plan:state.plan.map(p=>({to:p.to,amount:p.amount}))};
+    state.settings.appliedFor=k;
+    state.patches.p20261202g=true; patched=true;
+  }
   if(!state.patches.p20261202c && state.accounts){
     // 신한 처음(ANNIVERSE) 신용카드 추가
     if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
@@ -305,7 +312,7 @@ function inPeriod(e,P){ const d=parseD(e.date); return dayDiff(P.start,d)>=0 && 
 function calc(){
   const t=new Date(), T=fmt(t), P=periodOf(t);
   const reg = state.settings.regular||[], bud=b=>(+state.settings.budgets[b]||0);
-  const flexB = BUCKETS.filter(b=>!reg.includes(b)), regB = BUCKETS.filter(b=>reg.includes(b));
+  const flexB = BUCKETS.filter(b=>!reg.includes(b)), regB = BUCKETS.filter(b=>reg.includes(b)&&bud(b)>0);
   const budget = flexB.reduce((s,b)=>s+bud(b),0), regBudget = regB.reduce((s,b)=>s+bud(b),0);
   const spends = state.entries.filter(e=>e.type==='spend' && inPeriod(e,P));
   const flexSpends = spends.filter(e=>!reg.includes(subBucket(e.sub)));
@@ -332,7 +339,18 @@ function win(title, cls, inner, menu){
 function buddy(svg, text, tape, flip){
   return `<div class="buddy" style="${flip?'flex-direction:row-reverse':''}">${svg}<div class="note" style="--tape:${tape};transform:rotate(${flip?2:-2}deg)">${text}</div></div>`;
 }
+/* ===== 월별 예산 (주기마다 확정) ===== */
+const pkey=P=>fmt(P.start);
+function snapNow(){ const st=state.settings; return {budgets:{...st.budgets}, regular:[...(st.regular||[])], dueDays:{...(st.dueDays||{})}, plan:state.plan.map(p=>({to:p.to,amount:p.amount}))}; }
+function applyMonth(m){ const st=state.settings;
+  const keys=new Set([...Object.keys(st.budgets),...Object.keys(m.budgets||{})]); const nb={}; keys.forEach(k=>nb[k]=+((m.budgets||{})[k])||0); st.budgets=nb;
+  st.regular=[...(m.regular||[])]; st.dueDays={...(m.dueDays||{})};
+  if(m.plan){ const keep=state.plan; state.plan=m.plan.filter(x=>x.amount>0&&state.accounts.some(a=>a.id===x.to)).map(x=>({id:(keep.find(k=>k.to===x.to)||{}).id||uid(),to:x.to,amount:x.amount})); }
+  syncBuckets(); }
+function applyPeriod(){ state.months=state.months||{}; const k=pkey(periodOf(new Date())); const m=state.months[k];
+  if(m && state.settings.appliedFor!==k){ applyMonth(m); state.settings.appliedFor=k; persist(); } }
 function render(){
+  applyPeriod();
   syncBuckets();
   document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected', b.dataset.v===view));
   const c=calc();
@@ -349,10 +367,13 @@ function vToday(c){
   const catSvg = mood==='sad'?MASCOT.catSad: mood==='worried'?MASCOT.catCareful:MASCOT.catHappy;
   const pct = Math.min(100, c.spent/c.budget*100);
   const diff = c.limit-c.base;
-  const buckets = c.flexB.map(b=>{ const bud=+state.settings.budgets[b]||0, sp=c.byBucket[b]||0, p=bud?Math.min(100,sp/bud*100):0, over=sp>bud;
+  const buckets = c.flexB.filter(b=>(+state.settings.budgets[b]||0)||(c.byBucket[b]||0)).map(b=>{ const bud=+state.settings.budgets[b]||0, sp=c.byBucket[b]||0, p=bud?Math.min(100,sp/bud*100):0, over=sp>bud;
     return `<div style="margin-bottom:10px"><div class="row small" style="margin-bottom:3px"><span>${b}</span><span class="pix" style="font-size:18px">${over?'<span class="warn">'+man(sp-bud)+' 초과</span>':man(bud-sp)+' 남음'} / ${man(bud)}</span></div><div class="seg" style="height:14px"><i style="width:${p}%;background:repeating-linear-gradient(90deg,${over||p>c.elapsed*100+15?'#e0245e':'#1f1fa0'} 0 7px,transparent 7px 9px)"></i></div></div>`; }).join('');
   const todays = c.spends.filter(e=>e.date===c.T);
-  return win('오늘의여유.exe','lime',`<div class="body">
+  const ms=state.months||{}, curK=pkey(c.P), nxtK=fmt(c.P.next);
+  const banner = !ms[curK] ? `<div class="in flat small" style="padding:8px;margin-bottom:8px;background:#fff7c2;border:1px solid #222">이번 달 예산을 아직 확정 안 했어요. 지난달 예산 그대로 계산 중이에요.<div style="margin-top:6px"><button type="button" class="btn sm" data-mplan="cur">이번 달 예산 짜기</button></div></div>`
+    : dPay<=7 ? `<div class="in flat small" style="padding:8px;margin-bottom:8px;background:${ms[nxtK]?'#e6fff0':'#fff7c2'};border:1px solid #222">${ms[nxtK]?`다음 달 예산 준비 완료 ☆ ${md(c.P.next)}부터 적용돼요.`:`월급날(${md(c.P.next)})까지 D-${dPay}. 다음 달 고정 지출이랑 예산을 정해 둘까요?`}<div style="margin-top:6px"><button type="button" class="btn sm" data-mplan="next">${ms[nxtK]?'다음 달 예산 고치기':'다음 달 예산 짜기'}</button></div></div>` : '';
+  return win('오늘의여유.exe','lime',`<div class="body">${banner}
       <div class="small" style="margin-bottom:4px">${md(c.t)} · 월급까지 D-${dPay} (${md(c.P.next)})</div>
       <div class="lcd"><div class="small">오늘 남은 여유</div><div class="big ${neg?'neg':''}">${neg?'-':''}${won(Math.abs(c.left))}원</div></div>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:6px" class="small">
@@ -454,6 +475,7 @@ function vCal(c){
   + (overN>under ? buddy(MASCOT.catSad,'넘친 날이 더 많아…<br>남은 날 같이 아껴보자!','#ff8fb8') : '');
 }
 function bindView(){
+  document.querySelectorAll('#view [data-mplan]').forEach(b=>b.onclick=()=>openMonthPlan(b.dataset.mplan));
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openEntry(state.entries.find(e=>e.id===b.dataset.edit)));
   document.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>openAccount(b.dataset.acc));
   document.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{calSel=b.dataset.day; render();});
@@ -658,11 +680,43 @@ function openAccount(id){
   };
   const del=$('#adel'); if(del) del.onclick=()=>{ if(!del.dataset.arm){del.dataset.arm=1;del.textContent='정말 삭제?';return;} state.accounts=state.accounts.filter(x=>x.id!==id); state.plan=state.plan.filter(p=>p.to!==id); persist(); closeDlg(); render(); };
 }
+function openMonthPlan(which){
+  syncBuckets(); state.months=state.months||{};
+  const P=periodOf(new Date()), NP=periodOf(P.next), tgt=which==='next'?NP:P, k=pkey(tgt);
+  const base = state.months[k] || (which==='next' ? (state.months[pkey(P)]||snapNow()) : snapNow());
+  let reg=[...(base.regular||[])]; const bud=b=>+((base.budgets||{})[b])||0;
+  const planOf=to=>{ const x=(base.plan||state.plan).find(p=>p.to===to); return x?x.amount:0; };
+  const planAcc = state.accounts.filter(a=>['emg','save','inv'].includes(a.purpose));
+  const inp=(id,v)=>`<input id="${id}" class="in pix mp" style="width:110px;font-size:19px;text-align:right;padding:2px 6px" inputmode="numeric" value="${v?won(v):''}" placeholder="0">`;
+  const rowB=(b,i)=>`<div class="row small" style="margin-top:6px;gap:6px"><button type="button" class="chip ${reg.includes(b)?'on':''}" data-mreg="${i}" style="min-width:44px">${reg.includes(b)?'고정':'자유'}</button><label for="mb${i}" style="flex:1">${esc(b)}</label>${inp('mb'+i,bud(b))}</div>`;
+  openDlg(dlgWin(which==='next'?'다음 달 예산 짜기':'이번 달 예산 짜기',`<div class="panel">
+    <div class="small" style="margin-bottom:6px">${md(tgt.start)} ~ ${md(tgt.end)} (${tgt.days}일)</div>
+    <div class="tiny muted">칸 이름 앞 버튼을 누르면 <b>고정</b>(미리 빼 둘 돈) ↔ <b>자유</b>(하루 여유에 들어갈 돈)로 바뀌어요. 이번 달에 안 쓸 칸은 0으로 두면 숨겨져요.</div>
+    <fieldset><legend>지출</legend>${BUCKETS.map(rowB).join('')}</fieldset>
+    <fieldset><legend>저축·투자로 옮길 돈</legend>${planAcc.map((a,i)=>`<div class="row small" style="margin-top:6px"><label for="mp${i}" style="flex:1">${esc(a.name)}</label>${inp('mp'+i,planOf(a.id))}</div>`).join('')||'<div class="tiny muted">설정에서 저축 계좌를 추가해 주세요</div>'}</fieldset>
+    <div class="in flat small" style="padding:8px;margin-top:8px" id="mpSum"></div>
+    <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button type="button" class="btn def" id="mpOk">확정</button><button type="button" class="btn" data-close>취소</button></div></div>`));
+  bindClose();
+  const num=id=>+($('#'+id).value.replace(/[^0-9]/g,''))||0;
+  const sum=()=>{ let r=0,f=0; BUCKETS.forEach((b,i)=>{ const v=num('mb'+i); if(reg.includes(b)) r+=v; else f+=v; }); const sv=planAcc.reduce((a,_,i)=>a+num('mp'+i),0);
+    $('#mpSum').innerHTML=`고정 <b>${man(r)}</b> + 자유 <b>${man(f)}</b> + 저축 <b>${man(sv)}</b><br>= 월급에서 쓸 돈 <b class="pix" style="font-size:19px">${won(r+f+sv)}원</b><br><span class="tiny muted">하루 여유 기준 약 ${won(f/tgt.days)}원</span>`; };
+  document.querySelectorAll('#dlg input.mp').forEach(i=>i.addEventListener('input',()=>{ const v=+i.value.replace(/[^0-9]/g,'')||0; i.value=v?won(v):''; sum(); }));
+  document.querySelectorAll('[data-mreg]').forEach(b=>b.onclick=()=>{ const nm=BUCKETS[+b.dataset.mreg]; reg=reg.includes(nm)?reg.filter(x=>x!==nm):[...reg,nm]; b.classList.toggle('on',reg.includes(nm)); b.textContent=reg.includes(nm)?'고정':'자유'; sum(); });
+  sum();
+  $('#mpOk').onclick=()=>{
+    const budgets={}; BUCKETS.forEach((b,i)=>budgets[b]=num('mb'+i));
+    const m={budgets, regular:reg.filter(b=>budgets[b]>0), dueDays:{...(base.dueDays||state.settings.dueDays||{})}, plan:planAcc.map((a,i)=>({to:a.id,amount:num('mp'+i)}))};
+    state.months[k]=m;
+    if(which!=='next'){ applyMonth(m); state.settings.appliedFor=k; }
+    persist(); closeDlg(); render(); toast(which==='next'?`${md(tgt.start)}부터 이 예산으로 계산할게요`:'이번 달 예산을 확정했어요');
+  };
+}
 function openSettings(){
   syncBuckets();
   const s=state.settings;
   const row=(lbl,key,val,extra='')=>`<div class="row small" style="margin-top:6px"><label for="${key}" style="flex:1">${lbl}</label><input id="${key}" class="in pix" style="width:130px;font-size:20px;text-align:right;padding:2px 6px" inputmode="numeric" value="${won(val)}" ${extra}></div>`;
   openDlg(dlgWin('예산 설정',`<div class="panel">
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><button type="button" class="btn sm" data-mplan="next">다음 달 예산 짜기</button><span class="tiny muted">여기서 고친 값은 이번 달 예산이에요</span></div>
     <fieldset style="margin-top:0"><legend>지출 예산 (하루 여유 계산 기준)</legend>${BUCKETS.map((b,i)=>row(esc(b),'b'+i,s.budgets[b])).join('')}
       <div class="row small" style="margin-top:8px;gap:4px"><input id="nbName" class="in" style="flex:1;padding:4px" placeholder="새 예산 칸 이름"><button type="button" class="btn sm" id="nbAdd">+ 칸 추가</button></div>
       <div class="chips" style="margin-top:6px">${BUCKETS.map((b,i)=>`<button type="button" class="chip" data-delbk="${i}">${esc(b)} ×</button>`).join('')}</div><div class="tiny muted" style="margin-top:6px" id="dailyHint"></div></fieldset>
@@ -688,11 +742,13 @@ function openSettings(){
   $('#bkRestore').onclick=()=>{ const t=$('#bkText'); if(t.hidden||!t.value.trim()){ t.hidden=false; t.value=''; t.focus(); return; } try{ const o=JSON.parse(t.value); if(!o.accounts||!o.entries) throw 0; state=o; migrate(); persist(); closeDlg(); render(); toast('복원했어요'); }catch(e){ toast('백업 형식이 아니에요'); } };
   document.querySelectorAll('[data-reg]').forEach(b=>b.onclick=()=>{ BUCKETS.forEach((x,i)=>s.budgets[x]=num('b'+i)); const k=b.dataset.reg; s.regular=s.regular||[]; s.regular=s.regular.includes(k)?s.regular.filter(x=>x!==k):[...s.regular,k]; persist(); openSettings(); });
   $('#lgOut').onclick=()=>{ closeDlg(); window.__logout(); };
+  document.querySelectorAll('#dlg [data-mplan]').forEach(b=>b.onclick=()=>openMonthPlan(b.dataset.mplan));
   $('#sok').onclick=()=>{
     BUCKETS.forEach((b,i)=>s.budgets[b]=num('b'+i));
     s.dueDays={}; document.querySelectorAll('[data-dd]').forEach(i=>{ const v=+i.value.replace(/[^0-9]/g,''); if(v>=1&&v<=31) s.dueDays[i.dataset.dd]=v; });
     state.plan.forEach((p,i)=>p.amount=num('p'+i)); state.plan=state.plan.filter(p=>p.amount>0);
     s.emgGoal=num('eg'); s.payDay=Math.min(31,Math.max(1,num('pd')||25));
+    state.months=state.months||{}; const ck=pkey(periodOf(new Date())); state.months[ck]=snapNow(); s.appliedFor=ck;
     persist(); closeDlg(); render(); toast('설정을 저장했어요');
   };
 }
