@@ -273,7 +273,7 @@ function migrate(){
 }
 const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834',card:'#d94a6a'};
 const PNAME = {live:'생활비',emg:'비상금',save:'저축',inv:'투자',card:'신용카드'};
-function defaults(){ const d=defaultsV1(); state=d; migrate(); return state; }
+function defaults(){ const d=defaultsV1(); d.patches={p20261202:true,p20261202b:true,p20261202c:true,p20261202d:true,p20261202e:true,p20261202f:true}; /* 규민 개인 데이터용 1회성 보정은 새 사용자에겐 건너뜀 */ state=d; migrate(); return state; }
 function defaultsV1(){
   const acc = (name,purpose) => ({id:uid(),name,purpose,start:0});
   const a = [acc('생활비 통장','live'),acc('생활파킹통장','emg'),acc('청약통장','save'),acc('마이홈 적금','save'),acc('ISA','inv'),acc('연금저축','inv'),acc('CMA','inv')];
