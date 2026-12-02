@@ -224,6 +224,15 @@ function migrate(){
     ['여행 식비','여행 교통','여행 관광·쇼핑'].forEach(n=>{ if(!state.subcats.some(c=>c.name===n)) state.subcats.push({name:n,bucket:'여행'}); });
     state.patches.p20261202=true; patched=true;
   }
+  if(!state.patches.p20261202b && state.plan){
+    // 청약 월 5만, 차액은 파킹(비상금)으로
+    const byName=n=>(state.accounts.find(a=>a.name===n)||{}).id;
+    const cy=byName('청년주택드림 청약')||byName('청약통장'), pk=byName('생활파킹통장');
+    const pc=state.plan.find(p=>p.to===cy), pp=state.plan.find(p=>p.to===pk);
+    if(pc){ const diff=(pc.amount||0)-50000; pc.amount=50000; if(pp) pp.amount=(pp.amount||0)+diff; }
+    else if(cy) state.plan.unshift({id:uid(),to:cy,amount:50000});
+    state.patches.p20261202b=true; patched=true;
+  }
   return (state.v!==startV) || patched;
 }
 const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834'};
