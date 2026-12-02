@@ -233,6 +233,11 @@ function migrate(){
     else if(cy) state.plan.unshift({id:uid(),to:cy,amount:50000});
     state.patches.p20261202b=true; patched=true;
   }
+  if(!state.patches.p20261202d && state.settings && state.settings.budgets && ('여행' in state.settings.budgets)){
+    // 대련 여행 예산 35만 → 40만
+    state.settings.budgets['여행']=400000;
+    state.patches.p20261202d=true; patched=true;
+  }
   if(!state.patches.p20261202c && state.accounts){
     // 신한 처음(ANNIVERSE) 신용카드 추가
     if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
