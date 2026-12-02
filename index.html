@@ -332,7 +332,7 @@ function calc(){
 }
 
 /* ================= render ================= */
-let view='today', calSel=null;
+let view='today', calSel=null, calOff=0;
 function win(title, cls, inner, menu){
   return `<section class="win"><div class="tb ${cls}"><span>${title}</span><span class="xs"><span class="xb" aria-hidden="true" style="display:inline-block;text-align:center">_</span><span class="xb" aria-hidden="true" style="display:inline-block;text-align:center">×</span></span></div>${menu?`<div class="menu">${menu.map(m=>`<span>${m}</span>`).join('')}</div>`:''}${inner}</section>`;
 }
@@ -449,11 +449,48 @@ function vPay(c){
     </div>`)
   + buddy(MASCOT.starStars, msg, '#ff8fb8', true);
 }
-function vCal(c){
-  const P=c.P, days=[]; const lead=P.start.getDay();
+function periodBack(n){ let P=periodOf(new Date()); for(let i=0;i<n;i++) P=periodOf(addDays(P.start,-1)); return P; }
+function periodStats(P){
+  const m=(state.months||{})[pkey(P)], st=state.settings;
+  const budgets=m?m.budgets:st.budgets, reg=m?m.regular:(st.regular||[]);
+  const spends=state.entries.filter(e=>e.type==='spend'&&inPeriod(e,P));
+  const flexSpends=spends.filter(e=>!reg.includes(subBucket(e.sub)));
+  const byBucket={}, bySub={}; spends.forEach(e=>{ const b=subBucket(e.sub); byBucket[b]=(byBucket[b]||0)+e.amount; bySub[e.sub]=(bySub[e.sub]||0)+e.amount; });
+  const saveIds=new Set(state.accounts.filter(a=>['emg','save','inv'].includes(a.purpose)).map(a=>a.id));
+  const saved=state.entries.filter(e=>e.type==='move'&&inPeriod(e,P)&&saveIds.has(e.to)&&!saveIds.has(e.from)).reduce((a,e)=>a+e.amount,0);
+  const flexBudget=Object.keys(budgets).filter(b=>!reg.includes(b)).reduce((a,b)=>a+(+budgets[b]||0),0);
+  const total=spends.reduce((a,e)=>a+e.amount,0), flex=flexSpends.reduce((a,e)=>a+e.amount,0);
+  const allBudget=Object.values(budgets).reduce((a,v)=>a+(+v||0),0);
+  return {P,budgets,reg,spends,flexSpends,byBucket,bySub,saved,flexBudget,total,flex,allBudget,base:flexBudget/P.days};
+}
+function vReport(S,c,isCur){
+  const days=isCur?(dayDiff(S.P.start,c.t)+1):S.P.days;
+  const keys=[...new Set([...Object.keys(S.budgets).filter(b=>(+S.budgets[b]||0)>0),...Object.keys(S.byBucket)])];
+  const rows=keys.map(b=>{ const bud=+S.budgets[b]||0, sp=S.byBucket[b]||0, pct=bud?Math.min(100,sp/bud*100):100, over=bud&&sp>bud;
+    return `<div style="margin-bottom:7px"><div class="row small"><span>${esc(b)}${S.reg.includes(b)?' <span class="tiny muted">고정</span>':''}</span><span class="pix" style="font-size:17px;${over?'color:#a3103e':''}">${man(sp)} <span class="tiny muted">/ ${bud?man(bud):'예산 없음'}</span>${over?' ▲':''}</span></div><div class="seg" style="height:12px"><i style="width:${pct}%;background:repeating-linear-gradient(90deg,${over?'#e0245e':'#1f1fa0'} 0 7px,transparent 7px 9px)"></i></div></div>`; }).join('');
+  // 최근 6주기 추이
+  const trend=[]; for(let i=5;i>=0;i--){ const P=periodBack(i); const st=periodStats(P); trend.push({P,total:st.total,saved:st.saved}); }
+  const first=state.entries.reduce((a,e)=>e.date<a?e.date:a,'9999');
+  const tr=trend.filter(t=>fmt(t.P.end)>=first); const tmax=Math.max(1,...tr.map(t=>t.total));
+  const trend_html=tr.map(t=>`<div class="row small" style="gap:8px;margin-bottom:4px"><span style="width:52px;white-space:nowrap">${t.P.start.getMonth()+1}/${t.P.start.getDate()}~</span><div class="seg" style="flex:1;height:12px"><i style="width:${t.total/tmax*100}%;background:#2fa36b"></i></div><span class="pix" style="font-size:16px;width:66px;text-align:right;white-space:nowrap">${man(t.total)}</span></div>`).join('');
+  return win(`결산_${S.P.start.getMonth()+1}.${S.P.start.getDate()}-${S.P.end.getMonth()+1}.${S.P.end.getDate()}.xls`,'lime',`<div class="in" style="margin:0 4px 4px;padding:10px">
+    ${isCur?'<div class="tiny muted" style="margin-bottom:6px">진행 중 · 오늘까지 기준</div>':''}
+    <div class="row"><span class="small">총 지출</span><span class="pix" style="font-size:24px">${won(S.total)}원</span></div>
+    <div class="row tiny muted"><span>예산 ${won(S.allBudget)}원</span><span>${S.total<=S.allBudget?`${won(S.allBudget-S.total)}원 남김 ☆`:`${won(S.total-S.allBudget)}원 초과 ▲`}</span></div>
+    <div class="row small" style="margin-top:6px"><span>자유 지출 하루 평균</span><span class="pix" style="font-size:17px">${won(S.flex/Math.max(1,days))}원 <span class="tiny muted">기준 ${won(S.base)}</span></span></div>
+    <div class="row small"><span>저축·투자로 옮긴 돈</span><span class="pix" style="font-size:17px">${won(S.saved)}원</span></div>
+    <div style="border-top:1px dashed #888;margin:8px 0"></div>${rows||'<div class="tiny muted">기록이 없어요</div>'}
+    ${tr.length>1?`<div style="border-top:1px dashed #888;margin:8px 0"></div><div class="small" style="margin-bottom:6px">달별 지출 추이 <span class="tiny muted">(월급날 기준)</span></div>${trend_html}`:''}</div>`,['파일','편집','보기','삽입','서식']);
+}
+function vCal(c0){
+  const isCur=calOff===0, P=periodBack(calOff), S=periodStats(P);
+  const c={...c0, P, T:isCur?c0.T:fmt(P.end), flexSpends:S.flexSpends, spends:S.spends, bySub:S.bySub, base:isCur?c0.base:S.base};
+  const days=[]; const lead=P.start.getDay();
   for(let i=0;i<lead;i++) days.push('<span></span>');
   const per={}; c.flexSpends.forEach(e=>per[e.date]=(per[e.date]||0)+e.amount);
-  if(!calSel) calSel=c.T;
+  if(!calSel || calSel<fmt(P.start) || calSel>fmt(P.end)) calSel=c.T;
+  const firstDate=state.entries.reduce((a,e)=>e.date<a?e.date:a,'9999'), canPrev=fmt(addDays(P.start,-1))>=firstDate;
+  const nav=`<div class="row" style="gap:6px;margin:0 0 8px"><button type="button" class="btn sm" data-coff="${calOff+1}" ${canPrev?'':'disabled'}>◀ 지난달</button><span class="small" style="flex:1;text-align:center">${isCur?'이번 달':`${calOff}달 전`}</span><button type="button" class="btn sm" data-coff="${calOff-1}" ${isCur?'disabled':''}>다음 달 ▶</button></div>`;
   for(let d=new Date(P.start); dayDiff(d,P.end)>=0; d=addDays(d,1)){
     const k=fmt(d), v=per[k]||0, past=k<=c.T, over=v>c.base;
     const cls=['day', past?'':'empty', over?'over':'', k===c.T?'today':'', k===calSel?'sel':''].join(' ');
@@ -465,7 +502,7 @@ function vCal(c){
   const sel=c.spends.filter(e=>e.date===calSel); const selSum=sel.reduce((s,e)=>s+e.amount,0);
   const top=Object.entries(c.bySub).sort((a,b)=>b[1]-a[1]).slice(0,6);
   const topMax=top.length?top[0][1]:1;
-  return win(`${P.start.getMonth()+1}-${P.end.getMonth()+1}월.bmp - 그림판`,'navy',`<div style="padding:0 4px 4px"><div class="in hand" style="padding:8px 6px 10px">
+  return nav + vReport(S,c0,isCur) + win(`${P.start.getMonth()+1}-${P.end.getMonth()+1}월.bmp - 그림판`,'navy',`<div style="padding:0 4px 4px"><div class="in hand" style="padding:8px 6px 10px">
       <div class="row" style="padding:0 2px 6px"><span style="font-size:22px;font-weight:700">${md(P.start)} ~ ${md(P.end)}</span><span style="font-size:15px">기준 ${won(c.base)}</span></div>
       <div class="cal" style="text-align:center;font-size:15px;margin-bottom:3px"><span style="color:#c0144c">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span style="color:#1f1fa0">토</span></div>
       <div class="cal">${days.join('')}</div></div>
@@ -479,6 +516,7 @@ function bindView(){
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openEntry(state.entries.find(e=>e.id===b.dataset.edit)));
   document.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>openAccount(b.dataset.acc));
   document.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{calSel=b.dataset.day; render();});
+  document.querySelectorAll('[data-coff]').forEach(b=>b.onclick=()=>{ calOff=Math.max(0,+b.dataset.coff); calSel=null; render(); window.scrollTo(0,0); });
   document.querySelectorAll('[data-planmove]').forEach(b=>b.onclick=()=>{ const p=state.plan.find(x=>x.id===b.dataset.planmove); openEntry(null,'move',{amount:p.amount,from:liveAcc(),to:p.to}); });
   document.querySelectorAll('[data-payreg]').forEach(b=>b.onclick=()=>{ const bk=b.dataset.payreg, c=calc(); const bd=+state.settings.budgets[bk]||0, paid=c.regSpent[bk]||0; const sub=(state.subcats.find(x=>x.bucket===bk)||{}).name||''; openEntry(null,'spend',{sub, memo:bk.split('·')[0], amount:Math.max(0,bd-paid)}); });
   const a=$('#addAcc'); if(a) a.onclick=()=>openAccount(null);
@@ -754,7 +792,7 @@ function openSettings(){
 }
 
 /* ================= nav ================= */
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{ view=b.dataset.v; calSel=null; if(location.hash.slice(1)!==view) history.replaceState(null,'','#'+view); render(); window.scrollTo(0,0); });
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{ view=b.dataset.v; calSel=null; calOff=0; if(location.hash.slice(1)!==view) history.replaceState(null,'','#'+view); render(); window.scrollTo(0,0); });
 $('#fab').onclick=()=>openEntry(null,'spend');
 window.addEventListener('hashchange',()=>{ const v=location.hash.slice(1); if(['today','money','pay','cal'].includes(v)){ view=v; render(); } });
 setInterval(()=>{ if(!$('#scrim').classList.contains('open')) render(); }, 60000);
