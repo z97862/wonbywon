@@ -252,6 +252,11 @@ function migrate(){
     });
     state.patches.p20261202e=true; patched=true;
   }
+  if(!state.patches.p20261202f && state.accounts){
+    // 토스뱅크 월세 통장 추가 (잔액 0, 이체 기록으로 채움)
+    if(!state.accounts.some(a=>a.name==='토스뱅크 월세')){ const i=state.accounts.findIndex(a=>a.name==='월세·여행 통장'); const acc={id:uid(),name:'토스뱅크 월세',purpose:'live',start:0}; if(i>=0) state.accounts.splice(i+1,0,acc); else state.accounts.push(acc); }
+    state.patches.p20261202f=true; patched=true;
+  }
   if(!state.patches.p20261202c && state.accounts){
     // 신한 처음(ANNIVERSE) 신용카드 추가
     if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
