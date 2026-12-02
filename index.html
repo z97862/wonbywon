@@ -490,6 +490,18 @@ function openEntry(entry, mode, preset){
   const d = ed ? {...ed} : {type:mode, date:fmt(new Date()), amount:0, memo:'', sub:'', from:liveAcc(), to:'', ...(preset||{})};
   let aiPending=false, srcLabel = ed && ed.src ? ed.src : '';
   const accOpts = (sel, extra) => (extra||[]).concat(state.accounts.map(a=>[a.id,a.name])).map(([id,n])=>`<option value="${id}" ${id===sel?'selected':''}>${esc(n)}</option>`).join('');
+  const spendPreview = () => {
+    const c=calc(); const b=subBucket(d.sub);
+    const reg=!!d.sub && (state.settings.regular||[]).includes(b);
+    const newLeft = c.left - (ed&&ed.date===c.T&&!(state.settings.regular||[]).includes(subBucket(ed.sub))? -ed.amount : 0) - (d.date===c.T&&!reg? d.amount:0);
+    return `<div>${d.sub? esc(b)+' · '+esc(d.sub)+'에 기록':'분류를 골라주세요'}</div>${d.date===c.T?`<div>오늘 남은 여유 → <b class="${newLeft<0?'warn':''}">${newLeft<0?'-':''}${won(Math.abs(newLeft))}원</b>${reg?' (정기 지출이라 그대로)':''}</div>`:''}`;
+  };
+  const refreshSpend = () => {
+    const a=$('#amtDisp'); if(a) a.textContent=won(d.amount);
+    const l=$('#srcl'); if(l) l.textContent=aiPending?'Claude가 분류하는 중…':srcLabel?'('+srcLabel+'로 자동 분류)':'';
+    const f=$('#fsub'); if(f){ f.innerHTML=(d.sub?'':'<option value="">— 골라주세요 —</option>')+subOptions(d.sub); }
+    const p=$('#prev'); if(p) p.innerHTML='<legend>저장하면</legend>'+spendPreview();
+  };
   const draw = () => {
     const spend = d.type==='spend', move=d.type==='move';
     const tabs = d.type==='fixed' ? '' : `<div class="tabs"><button type="button" class="${spend?'on':''}" data-mode="spend">지출</button><button type="button" class="${move?'on':''}" data-mode="move">이체·저축·투자</button></div>`;
@@ -499,17 +511,14 @@ function openEntry(entry, mode, preset){
       const b=subBucket(d.sub);
       body = `<label class="lb" for="qtext">뭐에 얼마 썼어? <span class="tiny muted">예: 스벅 6500 · 합주실 1.5만</span></label>
         <input id="qtext" class="in field" autocomplete="off" value="${esc((ed||d.memo)? (d.memo+' '+(d.amount||'')).trim():'')}" placeholder="점심 9500">
-        <div class="in" style="display:flex;align-items:baseline;justify-content:flex-end;gap:4px;padding:2px 10px;margin-top:6px"><span class="pix" style="font-size:40px;line-height:1">${won(d.amount)}</span><span class="small">원</span></div>
+        <div class="in" style="display:flex;align-items:baseline;justify-content:flex-end;gap:4px;padding:2px 10px;margin-top:6px"><span class="pix" id="amtDisp" style="font-size:40px;line-height:1">${won(d.amount)}</span><span class="small">원</span></div>
         <label class="lb" for="fsub">분류 <span class="tiny muted" id="srcl">${aiPending?'Claude가 분류하는 중…':srcLabel?'('+srcLabel+'로 자동 분류)':''}</span></label>
         <div style="display:flex;gap:4px"><select id="fsub" class="in field" style="flex:1">${d.sub?'':'<option value="">— 골라주세요 —</option>'}${subOptions(d.sub)}</select>${sample?'<button type="button" class="btn sm" id="aiBtn">자동분류</button>':''}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
           <div><label class="lb" for="fdate">날짜</label><input id="fdate" type="date" class="in field" value="${d.date}"></div>
           <div><label class="lb" for="ffrom">어디서 결제</label><select id="ffrom" class="in field">${accOpts(d.from)}</select></div>
         </div>
-        <fieldset><legend>저장하면</legend>
-          <div>${d.sub? esc(b)+' · '+esc(d.sub)+'에 기록':'분류를 골라주세요'}</div>
-          ${d.date===c.T?`<div>오늘 남은 여유 → <b class="${newLeft<0?'warn':''}">${newLeft<0?'-':''}${won(Math.abs(newLeft))}원</b></div>`:''}
-        </fieldset>`;
+        <fieldset id="prev"><legend>저장하면</legend>${spendPreview()}</fieldset>`;
     } else if (move){
       const bal=balances(); const toA=state.accounts.find(a=>a.id===d.to); const plan=state.plan.find(p=>p.to===d.to);
       let effect='';
@@ -543,7 +552,7 @@ function openEntry(entry, mode, preset){
       if(!ed) setTimeout(()=>q.focus(),30);
       let tmr;
       q.oninput=()=>{ const p=parseText(q.value); d.amount=p.amount; d.memo=p.memo; const cl=classify(p.memo); if(cl){ d.sub=cl.sub; srcLabel=cl.src; } else if(srcLabel!=='직접') { srcLabel=''; }
-        const caret=q.selectionStart; draw(); const q2=$('#qtext'); q2.value=q.value; q2.focus(); try{q2.setSelectionRange(caret,caret);}catch(e){} };
+        refreshSpend(); };
       q.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#saveBtn').click(); } };
     }
     const fs=$('#fsub'); if(fs) fs.onchange=()=>{ if(fs.value==='__new'){ newSubPrompt(name=>{ d.sub=name; srcLabel='직접'; draw(); }, ()=>draw()); return; } d.sub=fs.value; srcLabel='직접'; draw(); };
