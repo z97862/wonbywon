@@ -186,6 +186,9 @@ function migrate(){
     state.fixed=(state.fixed||[]).filter(f=>f.name!=='교통비');
     if(!('교통' in st.budgets)){ st.budgets['교통']=100000; st.bucketOrder=(st.bucketOrder||Object.keys(st.budgets)).filter(b=>b!=='교통'); const i=st.bucketOrder.indexOf('생활비'); st.bucketOrder.splice(i>=0?i+1:st.bucketOrder.length,0,'교통'); }
     ['월세',['월세','집세','임대료']],
+ ['여행 식비',['대련','다롄','훠궈','양꼬치','딤섬']],
+ ['여행 교통',['디디','didi','공항철도','환전수수료']],
+ ['여행 관광·쇼핑',['기념품','관광','입장료','면세']],
  ['공과금',['관리비','전기','가스','수도','공과금','도시가스']],
  ['구독',['넷플릭스','유튜브','스포티파이','멜론','구독','티빙','왓챠','쿠팡플레이','디즈니','애플뮤직','지니','icloud','아이클라우드']],
  ['교통 충전','택시'].forEach(n=>{ if(!state.subcats.some(c=>c.name===n)) state.subcats.push({name:n,bucket:'교통'}); });
@@ -205,7 +208,23 @@ function migrate(){
     state.fixed=[];
     state.v=4;
   }
-  return (state.v!==startV);
+  let patched=false;
+  state.patches=state.patches||{};
+  if(!state.patches.p20261202 && state.accounts && state.accounts.length){
+    // 2026-12-02 실제 잔액 반영 + 월세·여행 통장 + 여행 칸
+    const bal=balances();
+    const setBal=(names,target,rename)=>{ const a=state.accounts.find(x=>names.includes(x.name)); if(!a) return false; a.start=(a.start||0)+(target-bal[a.id]); if(rename) a.name=rename; return true; };
+    if(!setBal(['생활비 통장'],1100000)) state.accounts.unshift({id:uid(),name:'생활비 통장',purpose:'live',start:1100000});
+    if(!setBal(['청약통장','청년주택드림 청약'],1670000,'청년주택드림 청약')) state.accounts.push({id:uid(),name:'청년주택드림 청약',purpose:'save',start:1670000});
+    if(!setBal(['CMA'],3720134)) state.accounts.push({id:uid(),name:'CMA',purpose:'inv',start:3720134});
+    if(!state.accounts.some(a=>a.name==='월세·여행 통장')){ const i=state.accounts.findIndex(a=>a.name==='생활비 통장'); state.accounts.splice(i+1,0,{id:uid(),name:'월세·여행 통장',purpose:'live',start:1000000}); }
+    const st=state.settings;
+    if(!('여행' in st.budgets)){ st.budgets['여행']=350000; st.bucketOrder=[...(st.bucketOrder||Object.keys(st.budgets)).filter(b=>b!=='여행'),'여행']; }
+    st.regular=Array.from(new Set([...(st.regular||[]),'여행']));
+    ['여행 식비','여행 교통','여행 관광·쇼핑'].forEach(n=>{ if(!state.subcats.some(c=>c.name===n)) state.subcats.push({name:n,bucket:'여행'}); });
+    state.patches.p20261202=true; patched=true;
+  }
+  return (state.v!==startV) || patched;
 }
 const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834'};
 const PNAME = {live:'생활비',emg:'비상금',save:'저축',inv:'투자'};
@@ -668,7 +687,7 @@ async function init(){
       if(snap.exists()&&snap.data().accounts) state=snap.data();
       const mig=migrate();
       store={label:'☁ 내 계정에 저장됨', save:o=>{ try{localStorage.setItem(LS,JSON.stringify(o));}catch(e){} return setDoc(ref,o); }};
-      $('#status').textContent=store.label; render(); if(!snap.exists()||mig) persist(); if(mig) toast('고정지출 없이, 정기 지출 칸으로 정리했어요');
+      $('#status').textContent=store.label; render(); if(!snap.exists()||mig) persist(); if(mig) toast('12/2 잔액과 여행 예산을 반영했어요');
     }catch(e){ console.error(e); $('#status').textContent='불러오기 실패 — 인터넷 연결을 확인해 주세요'; }
   });
 }
