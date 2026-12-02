@@ -233,10 +233,15 @@ function migrate(){
     else if(cy) state.plan.unshift({id:uid(),to:cy,amount:50000});
     state.patches.p20261202b=true; patched=true;
   }
+  if(!state.patches.p20261202c && state.accounts){
+    // 신한 처음(ANNIVERSE) 신용카드 추가
+    if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
+    state.patches.p20261202c=true; patched=true;
+  }
   return (state.v!==startV) || patched;
 }
-const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834'};
-const PNAME = {live:'생활비',emg:'비상금',save:'저축',inv:'투자'};
+const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834',card:'#d94a6a'};
+const PNAME = {live:'생활비',emg:'비상금',save:'저축',inv:'투자',card:'신용카드'};
 function defaults(){ const d=defaultsV1(); state=d; migrate(); return state; }
 function defaultsV1(){
   const acc = (name,purpose) => ({id:uid(),name,purpose,start:0});
@@ -347,22 +352,24 @@ function itemRow(e){
   return `<button type="button" class="it" data-edit="${e.id}"><span class="dot" style="background:${col}"></span><span style="flex:1;min-width:0">${label}</span><span class="pix" style="font-size:20px">${e.type==='move'?'':'-'}${won(e.amount)}</span></button>`;
 }
 function vMoney(c){
-  const b=balances(); const groups={live:0,emg:0,save:0,inv:0};
-  state.accounts.forEach(a=>groups[a.purpose]+= b[a.id]);
+  const b=balances(); const groups={live:0,emg:0,save:0,inv:0,card:0};
+  state.accounts.forEach(a=>groups[a.purpose]=(groups[a.purpose]||0)+b[a.id]);
   const total=Object.values(groups).reduce((s,v)=>s+v,0);
   const pos=Object.entries(groups).filter(([k,v])=>v>0);
   const bar = pos.length? pos.map(([k,v])=>`<i style="flex:${v};background:${PCOL[k]}"></i>`).join('') : '<i style="flex:1;background:#e8e8e8"></i>';
   const emg = state.accounts.filter(a=>a.purpose==='emg').reduce((s,a)=>s+b[a.id],0);
   const goal=+state.settings.emgGoal||0, ep=goal?Math.min(100,emg/goal*100):0;
-  const icons = state.accounts.map(a=>`<button type="button" class="icon" data-acc="${a.id}">
-      <svg width="44" height="36" viewBox="0 0 44 36" aria-hidden="true"><path d="M2 6 h14 l4 4 h22 v24 h-40 z" fill="${PCOL[a.purpose]}" stroke="#222" stroke-width="2" stroke-linejoin="round"></path><path d="M2 14 h40" stroke="#222" stroke-width="2"></path></svg>
-      <span class="nm small" style="padding:0 2px">${esc(a.name)}</span><span class="pix" style="font-size:19px;line-height:1">${man(b[a.id])}</span><span class="tiny muted">${PNAME[a.purpose]}</span></button>`).join('');
+  const icons = state.accounts.map(a=>{ const isC=a.purpose==='card';
+    const svg = isC ? `<svg width="44" height="36" viewBox="0 0 44 36" aria-hidden="true"><rect x="3" y="7" width="38" height="24" rx="3" fill="${PCOL.card}" stroke="#222" stroke-width="2"></rect><path d="M3 14 h38" stroke="#222" stroke-width="3"></path><rect x="8" y="20" width="9" height="6" fill="#ffe14d" stroke="#222" stroke-width="1.5"></rect></svg>`
+      : `<svg width="44" height="36" viewBox="0 0 44 36" aria-hidden="true"><path d="M2 6 h14 l4 4 h22 v24 h-40 z" fill="${PCOL[a.purpose]}" stroke="#222" stroke-width="2" stroke-linejoin="round"></path><path d="M2 14 h40" stroke="#222" stroke-width="2"></path></svg>`;
+    return `<button type="button" class="icon" data-acc="${a.id}">${svg}
+      <span class="nm small" style="padding:0 2px">${esc(a.name)}</span><span class="pix" style="font-size:19px;line-height:1">${isC?man(Math.max(0,-b[a.id])):man(b[a.id])}</span><span class="tiny muted">${isC?'갚을 카드값':PNAME[a.purpose]}</span></button>`; }).join('');
   const msg = !goal ? '비상금 목표를 정해 볼까?' : emg>=goal ? '비상금 완성! 이제 적금으로 가자 ♪' : `비상금까지 <b>${man(goal-emg)}</b> 남았어!<br>차곡차곡 가보자 ☆`;
   return win('내 돈 탐색기','navy',`<div style="display:flex;align-items:center;gap:6px;padding:0 6px 6px" class="small"><span>주소</span><span class="in" style="flex:1;padding:3px 6px">C:\\내 돈\\</span></div>
     <div class="in" style="margin:0 4px;padding:10px">
       <div class="row"><span class="small">전체</span><span class="pix" style="font-size:42px;line-height:1">${won(total)}원</span></div>
       <div style="display:flex;gap:2px;height:16px;margin-top:8px;border:1px solid #222;padding:1px">${bar}</div>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:8px" class="small">${Object.keys(groups).map(k=>`<span style="display:flex;align-items:center;gap:5px"><span class="dot" style="background:${PCOL[k]}"></span>${PNAME[k]} ${man(groups[k])}${total>0?' · '+Math.round(Math.max(0,groups[k])/total*100)+'%':''}</span>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:8px" class="small">${Object.keys(groups).filter(k=>k!=='card'||groups[k]).map(k=>`<span style="display:flex;align-items:center;gap:5px"><span class="dot" style="background:${PCOL[k]}"></span>${k==='card'?'갚을 카드값':PNAME[k]} ${man(groups[k])}${k!=='card'&&total>0?' · '+Math.round(Math.max(0,groups[k])/total*100)+'%':''}</span>`).join('')}</div>
     </div>
     <div class="in" style="margin:6px 4px 0;padding:12px 6px"><div class="grid3">${icons}</div></div>
     <div style="display:flex;gap:4px;padding:6px 4px"><button type="button" class="btn sm" id="addAcc">+ 계좌 추가</button><span class="in flat tiny" style="flex:1;padding:4px 6px;align-self:center">아이콘을 누르면 잔액을 맞출 수 있어요</span></div>`,['파일','편집','보기','즐겨찾기'])
@@ -607,16 +614,20 @@ function openAccount(id){
   openDlg(dlgWin(id?esc(a.name)+' 속성':'새 계좌',`<div class="panel">
     <label class="lb" for="an">이름</label><input id="an" class="in field" value="${esc(a.name)}">
     <label class="lb">용도</label><div class="chips">${Object.keys(PNAME).map(k=>`<button type="button" class="chip ${a.purpose===k?'on':''}" data-p="${k}">${PNAME[k]}</button>`).join('')}</div>
-    <label class="lb" for="ab">지금 잔액 (실제 통장 금액으로 맞추기)</label><input id="ab" class="in field pix" style="font-size:26px;text-align:right" inputmode="numeric" value="${won(bal)}">
-    <div class="tiny muted" style="margin-top:4px">기록과 실제 잔액이 다르면 여기서 맞춰 주세요. 지출 기록은 그대로 남아요.</div>
+    <label class="lb" for="ab" id="abl">${a.purpose==='card'?'지금 갚을 카드값 (카드 앱의 결제 예정 금액)':'지금 잔액 (실제 통장 금액으로 맞추기)'}</label><input id="ab" class="in field pix" style="font-size:26px;text-align:right" inputmode="numeric" value="${a.purpose==='card'?won(Math.max(0,-bal)):won(bal)}">
+    <div class="tiny muted" style="margin-top:4px" id="abh">${a.purpose==='card'?'카드로 긁은 건 지출로, 카드값 낸 건 통장 → 카드 이체로 기록하면 알아서 맞춰져요.':'기록과 실제 잔액이 다르면 여기서 맞춰 주세요. 지출 기록은 그대로 남아요.'}</div>
+    ${id&&a.purpose==='card'?'<button type="button" class="btn sm" id="cardPay" style="margin-top:8px">카드값 낸 거 기록하기</button>':''}
     <div style="display:flex;justify-content:space-between;margin-top:14px"><span>${id?'<button type="button" class="btn" id="adel">삭제</button>':''}</span><span style="display:flex;gap:6px"><button type="button" class="btn def" id="aok">확인</button><button type="button" class="btn" data-close>취소</button></span></div></div>`));
   bindClose();
   let purpose=a.purpose;
-  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ purpose=b.dataset.p; document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b)); });
+  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{ purpose=b.dataset.p; document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));
+    $('#abl').textContent = purpose==='card'?'지금 갚을 카드값 (카드 앱의 결제 예정 금액)':'지금 잔액 (실제 통장 금액으로 맞추기)'; });
+  const cp=$('#cardPay'); if(cp) cp.onclick=()=>{ const src=(state.accounts.find(x=>x.name==='고정지출 통장')||state.accounts.find(x=>x.name==='월세·여행 통장')||{}).id||liveAcc(); closeDlg(); openEntry(null,'move',{amount:Math.max(0,-bal),from:src,to:id,memo:'카드값 납부'}); };
   $('#ab').oninput=e=>{ const v=(e.target.value.trim().startsWith('-')?-1:1)*(+e.target.value.replace(/[^0-9]/g,'')||0); e.target.value=(v<0?'-':'')+won(Math.abs(v)); };
   $('#aok').onclick=()=>{
     const name=$('#an').value.trim(); if(!name){toast('이름을 적어 주세요');return;}
-    const raw=$('#ab').value; const want=(raw.trim().startsWith('-')?-1:1)*(+raw.replace(/[^0-9]/g,'')||0);
+    const raw=$('#ab').value; let want=(raw.trim().startsWith('-')?-1:1)*(+raw.replace(/[^0-9]/g,'')||0);
+    if(purpose==='card') want=-Math.abs(want);
     if(id){ a.name=name; a.purpose=purpose; a.start += want-bal; }
     else state.accounts.push({id:uid(),name,purpose,start:want});
     persist(); closeDlg(); render(); toast('저장했어요');
@@ -635,7 +646,7 @@ function openSettings(){
       ${(s.regular||[]).filter(b=>BUCKETS.includes(b)).map(b=>`<div class="row small" style="margin-top:6px"><label for="dd_${esc(b)}" style="flex:1">${esc(b)} 납부일 (없으면 비워두기)</label><input id="dd_${esc(b)}" data-dd="${esc(b)}" class="in" style="width:60px;font-size:16px;text-align:right;padding:2px 6px" inputmode="numeric" value="${(s.dueDays||{})[b]||''}"></div>`).join('')}
       <div class="tiny muted" style="margin-top:6px">고정 지출 칸은 매달 이만큼은 나간다고 보고 미리 빼 둬요. 낼 때마다 기록하고, 예산보다 더 나가면 그만큼만 하루 여유에서 줄어요.</div></fieldset>
     <fieldset><legend>월급날 옮길 돈</legend>${state.plan.map((p,i)=>row(esc(accName(p.to)),'p'+i,p.amount)).join('')}
-      <div class="row small" style="margin-top:8px"><select id="npTo" class="in" style="flex:1;padding:4px">${state.accounts.filter(a=>a.purpose!=='live'&&!state.plan.some(p=>p.to===a.id)).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select><button type="button" class="btn sm" id="npAdd">+ 추가</button></div></fieldset>
+      <div class="row small" style="margin-top:8px"><select id="npTo" class="in" style="flex:1;padding:4px">${state.accounts.filter(a=>a.purpose!=='live'&&a.purpose!=='card'&&!state.plan.some(p=>p.to===a.id)).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select><button type="button" class="btn sm" id="npAdd">+ 추가</button></div></fieldset>
     <fieldset><legend>기타</legend>${row('비상금 목표','eg',s.emgGoal)}<div class="row small" style="margin-top:6px"><label for="pd" style="flex:1">월급일 (주말·공휴일이면 직전 영업일)</label><input id="pd" class="in pix" style="width:60px;font-size:20px;text-align:right;padding:2px 6px" inputmode="numeric" value="${s.payDay}"></div></fieldset>
     <fieldset><legend>세부 분류</legend><div class="chips">${state.subcats.map((c,i)=>`<button type="button" class="chip" data-delsub="${i}" title="눌러서 삭제">${esc(c.name)} · ${c.bucket.slice(0,2)} ×</button>`).join('')}</div></fieldset>
     <fieldset><legend>백업</legend><div style="display:flex;gap:6px"><button type="button" class="btn sm" id="bkCopy">백업 복사</button><button type="button" class="btn sm" id="bkRestore">붙여넣어 복원</button><button type="button" class="btn sm" id="lgOut">로그아웃</button></div><textarea id="bkText" class="in" style="width:100%;height:60px;margin-top:6px;font-size:11px" hidden placeholder="백업 텍스트를 붙여넣고 다시 '붙여넣어 복원'을 누르세요"></textarea></fieldset>
