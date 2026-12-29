@@ -264,6 +264,23 @@ function migrate(){
     state.settings.appliedFor=k;
     state.patches.p20261202g=true; patched=true;
   }
+  if(!state.patches.p20261229 && state.accounts && state.accounts.some(a=>a.name==='토스뱅크 월세')){
+    // 12/29 잔액 리셋: 지난 닷새 기록 생략하고 오늘 잔액에서 다시 시작
+    const P=periodOf(new Date()), k=fmt(P.start);
+    const find=(...ns)=>state.accounts.find(a=>ns.some(n=>a.name===n))||state.accounts.find(a=>ns.some(n=>a.name.includes(n)));
+    const live=find('생활비 통장'), park=find('생활파킹통장'), card0=state.accounts.find(a=>a.purpose==='card');
+    if(live&&park) state.entries.push({id:uid(),type:'move',date:'2026-12-24',amount:500000,from:live.id,to:park.id,memo:'월급날 비상금'});
+    if(card0) state.entries.push({id:uid(),type:'spend',date:'2026-12-29',amount:67820,memo:'도시가스 (예스코)',sub:'공과금',from:card0.id},{id:uid(),type:'spend',date:'2026-12-28',amount:1990,memo:'배민클럽',sub:'구독',from:card0.id});
+    const bal=balances(); const setTo=(acc,target)=>{ if(acc) acc.start=(acc.start||0)+(target-bal[acc.id]); };
+    const fx=find('월세·여행 통장','고정지출 통장'); if(fx){ setTo(fx,200067); fx.name='고정지출 통장'; }
+    setTo(live,1971373); setTo(find('토스뱅크 월세'),0); setTo(park,1150000);
+    setTo(find('청년주택드림 청약','청약'),1670000); setTo(find('CMA'),3485875); setTo(find('ISA'),199741); setTo(card0,-289360);
+    // 이번 달 예산: 여행 0, 파킹 50만으로 확정
+    const st=state.settings; if('여행' in st.budgets) st.budgets['여행']=0; st.regular=(st.regular||[]).filter(b=>b!=='여행');
+    const pp=park&&state.plan.find(x=>x.to===park.id); if(pp) pp.amount=500000;
+    state.months=state.months||{}; state.months[k]={budgets:{...st.budgets},regular:[...st.regular],dueDays:{...(st.dueDays||{})},plan:state.plan.map(p=>({to:p.to,amount:p.amount}))}; st.appliedFor=k;
+    state.patches.p20261229=true; patched=true;
+  }
   if(!state.patches.p20261202c && state.accounts){
     // 신한 처음(ANNIVERSE) 신용카드 추가
     if(!state.accounts.some(a=>a.purpose==='card')) state.accounts.push({id:uid(),name:'신한 처음 카드',purpose:'card',start:0});
@@ -273,7 +290,7 @@ function migrate(){
 }
 const PCOL = {live:'#eda100',emg:'#1baf7a',save:'#2a78d6',inv:'#eb6834',card:'#d94a6a'};
 const PNAME = {live:'생활비',emg:'비상금',save:'저축',inv:'투자',card:'신용카드'};
-function defaults(){ const d=defaultsV1(); d.patches={p20261202:true,p20261202b:true,p20261202c:true,p20261202d:true,p20261202e:true,p20261202f:true}; /* 규민 개인 데이터용 1회성 보정은 새 사용자에겐 건너뜀 */ state=d; migrate(); return state; }
+function defaults(){ const d=defaultsV1(); d.patches={p20261202:true,p20261202b:true,p20261202c:true,p20261202d:true,p20261202e:true,p20261202f:true,p20261229:true}; /* 규민 개인 데이터용 1회성 보정은 새 사용자에겐 건너뜀 */ state=d; migrate(); return state; }
 function defaultsV1(){
   const acc = (name,purpose) => ({id:uid(),name,purpose,start:0});
   const a = [acc('생활비 통장','live'),acc('생활파킹통장','emg'),acc('청약통장','save'),acc('마이홈 적금','save'),acc('ISA','inv'),acc('연금저축','inv'),acc('CMA','inv')];
